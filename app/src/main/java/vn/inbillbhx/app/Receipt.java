@@ -1,13 +1,17 @@
 package vn.inbillbhx.app;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.text.Layout;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.StaticLayout;
 import android.text.TextPaint;
+import android.text.style.StrikethroughSpan;
 
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
@@ -22,9 +26,10 @@ import java.util.List;
 
 final class Receipt {
     static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/uuuu");
-    private static final int MARGIN = 18;
     private static final int STRIP_HEIGHT = 768;
     private static final int MAX_HEIGHT = 36_000;
+    private static final float BODY_SIZE = 22.7f;
+    private static final float SMALL_SIZE = 17f;
 
     @FunctionalInterface
     private interface Draw {
@@ -34,143 +39,157 @@ final class Receipt {
     private record Element(int top, int height, Draw draw) {}
 
     private final List<Element> elements = new ArrayList<>();
+    private final Typeface typeface;
     private final int width;
+    private final int margin;
     private final int inner;
-    private int y = MARGIN;
+    private final float scale;
+    private int y;
 
-    private Receipt(int width) {
+    private Receipt(Context context, int width) {
         this.width = width;
-        inner = width - 2 * MARGIN;
+        scale = width / (float) WifiPrinter.DEFAULT_WIDTH;
+        margin = dots(20);
+        inner = width - 2 * margin;
+        y = dots(7);
+        typeface = Typeface.createFromAsset(context.getAssets(), "receipt/LiberationMono-Regular.ttf");
     }
 
-    static List<Bitmap> render(Bill bill, int width, boolean copy) throws WriterException {
-        Receipt page = new Receipt(width);
+    static List<Bitmap> render(Context context, Bill bill, int width, boolean copy) throws WriterException {
+        Receipt page = new Receipt(context, width);
         page.header(bill, copy);
         page.rule();
-        page.columns("SL", "Giá bán", "Thành tiền", true);
-        page.y += 7;
-        for (Bill.Item item : bill.items()) {
-            page.item(item);
+        page.columns("SL", "Giá bán(VAT)", "Thành tiền");
+        for (Bill.PrintLine line : bill.printLines()) {
+            page.item(line);
             page.checkHeight();
         }
         page.rule();
-        page.summary("Tổng tiền", Bill.money(bill.total()), true);
-        page.summary("Tiết kiệm", Bill.money(bill.savings()), false);
+        String total = Bill.format(bill.total());
+        page.summary("Tổng tiền:", total, BODY_SIZE, true);
+        String payment = "Thanh toán";
+        if (bill.savings().signum() > 0) payment += " (Tiết kiệm: " + Bill.format(bill.savings()) + "đ)";
+        page.summary(payment, total, SMALL_SIZE, false);
         page.rule();
-        page.text("Cảm ơn quý khách đã chọn Bách Hóa Xanh", MARGIN, page.inner,
-                21, true, false, Layout.Alignment.ALIGN_CENTER);
-        page.y += MARGIN;
+        page.line("CẢM ƠN QUÝ KHÁCH ĐÃ CHỌN BÁCH HÓA XANH",
+                SMALL_SIZE, true, Layout.Alignment.ALIGN_CENTER);
+        page.line("MUA SẮM TIẾT KIỆM MỖI NGÀY!",
+                SMALL_SIZE, true, Layout.Alignment.ALIGN_CENTER);
+        page.y += page.dots(6);
         return page.bitmaps();
     }
 
     private void header(Bill bill, boolean copy) throws WriterException {
         if (copy) {
-            text("BẢN SAO", MARGIN, inner, 28, true, false, Layout.Alignment.ALIGN_CENTER);
-            y += 8;
+            line("BẢN SAO", BODY_SIZE, true, Layout.Alignment.ALIGN_CENTER);
         }
         int top = y;
-        int qrSize = 128;
-        int headerWidth = inner - qrSize - 12;
-        int qrLeft = width - MARGIN - qrSize;
-        BitMatrix qr = new QRCodeWriter().encode(bill.number(), BarcodeFormat.QR_CODE, qrSize, qrSize,
+        int target = dots(88);
+        BitMatrix qr = new QRCodeWriter().encode(bill.number(), BarcodeFormat.QR_CODE, target, target,
                 Collections.singletonMap(EncodeHintType.CHARACTER_SET, "UTF-8"));
+        int qrLeft = width - margin - qr.getWidth();
         Paint black = new Paint();
-        elements.add(new Element(top, qrSize, canvas -> {
-            for (int row = 0; row < qrSize; row++) {
-                for (int col = 0; col < qrSize; col++) {
+        elements.add(new Element(top, qr.getHeight(), canvas -> {
+            for (int row = 0; row < qr.getHeight(); row++) {
+                for (int col = 0; col < qr.getWidth(); col++) {
                     if (qr.get(col, row)) canvas.drawRect(qrLeft + col, top + row,
                             qrLeft + col + 1, top + row + 1, black);
                 }
             }
         }));
-        text("PHIẾU THANH TOÁN", MARGIN, headerWidth, 27, true, false, Layout.Alignment.ALIGN_NORMAL);
-        text("BÁCH HÓA XANH", MARGIN, headerWidth, 26, true, false, Layout.Alignment.ALIGN_NORMAL);
-        y += 4;
-        text("Số CT " + bill.number(), MARGIN, headerWidth, 22, true, false, Layout.Alignment.ALIGN_NORMAL);
-        text(DATE.format(bill.date()) + (bill.time().isEmpty() ? "" : "  " + bill.time()),
-                MARGIN, headerWidth, 21, false, false, Layout.Alignment.ALIGN_NORMAL);
-        y = Math.max(y, top + qrSize);
-        if (!bill.store().isEmpty()) {
-            text(bill.store(), MARGIN, inner, 20, false, false, Layout.Alignment.ALIGN_NORMAL);
-        }
+        int headerWidth = qrLeft - margin - dots(8);
+        y = text("PHIẾU THANH TOÁN BÁCH HÓA XANH", margin, headerWidth, y,
+                BODY_SIZE, false, Layout.Alignment.ALIGN_NORMAL);
+        y = text("số CT: " + bill.number(), margin, headerWidth, y,
+                19f, false, Layout.Alignment.ALIGN_NORMAL);
+        String issue = DATE.format(bill.date()) + (bill.time().isEmpty() ? "" : " " + bill.time());
+        y = text(issue, margin, headerWidth, y, SMALL_SIZE, false, Layout.Alignment.ALIGN_NORMAL);
+        y = Math.max(y, top + qr.getHeight());
     }
 
-    private void item(Bill.Item item) {
-        String name = item.name();
-        if (item.paidPrice().signum() == 0 && !name.toLowerCase(java.util.Locale.ROOT).startsWith("quà tặng")) {
-            name = "Quà tặng: " + name;
+    private void item(Bill.PrintLine line) {
+        Bill.Item item = line.item();
+        y = text(line.name(), margin, inner - dots(18), y,
+                BODY_SIZE, false, Layout.Alignment.ALIGN_NORMAL);
+        String qty = Bill.format(item.quantity());
+        String price = Bill.format(item.paidPrice());
+        String amount = Bill.format(item.amount());
+        String vat = item.vat() != null && item.paidPrice().signum() != 0
+                ? "(VAT:" + Bill.format(item.vat()) + "%)" : "";
+        if (item.discounted() && item.paidPrice().signum() != 0) {
+            String original = Bill.format(item.originalPrice());
+            SpannableString prices = new SpannableString(original + " " + price);
+            prices.setSpan(new StrikethroughSpan(), 0, original.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (vat.isEmpty()) {
+                columns(qty, prices, amount);
+            } else {
+                columns("", prices, "");
+                columns(qty, vat, amount);
+            }
+        } else {
+            columns(qty, vat.isEmpty() ? price : price + " " + vat, amount);
         }
-        text(name, MARGIN, inner, 25, true, false, Layout.Alignment.ALIGN_NORMAL);
-        int priceLeft = MARGIN + inner * 20 / 100;
-        int priceWidth = inner * 40 / 100;
-        if (item.discounted()) {
-            text(Bill.format(item.originalPrice()), priceLeft, priceWidth, 21, false, true,
-                    Layout.Alignment.ALIGN_OPPOSITE);
-        }
-        columns(Bill.format(item.quantity()), Bill.format(item.paidPrice()), Bill.format(item.amount()), false);
-        if (item.vat() != null) {
-            text("VAT " + Bill.format(item.vat()) + "%", priceLeft, priceWidth, 18, false, false,
-                    Layout.Alignment.ALIGN_OPPOSITE);
-        }
-        y += 9;
+        y += dots(2);
     }
 
-    private void columns(String quantity, String price, String amount, boolean heading) {
+    private void columns(String quantity, CharSequence price, String amount) {
         int qtyWidth = inner * 20 / 100;
-        int priceWidth = inner * 40 / 100;
-        int top = y;
-        int size = heading ? 21 : 23;
-        text(quantity, MARGIN, qtyWidth - 6, size, heading, false, Layout.Alignment.ALIGN_CENTER);
-        int bottom = y;
-        y = top;
-        text(price, MARGIN + qtyWidth, priceWidth, size, heading, false, Layout.Alignment.ALIGN_OPPOSITE);
-        bottom = Math.max(bottom, y);
-        y = top;
-        text(amount, MARGIN + qtyWidth + priceWidth + 8, inner - qtyWidth - priceWidth - 8,
-                size, true, false, Layout.Alignment.ALIGN_OPPOSITE);
-        y = Math.max(bottom, y);
+        int priceWidth = inner * 52 / 100;
+        int amountLeft = margin + qtyWidth + priceWidth + dots(10);
+        int bottom = text(quantity, margin, qtyWidth, y,
+                BODY_SIZE, false, Layout.Alignment.ALIGN_CENTER);
+        bottom = Math.max(bottom, text(price, margin + qtyWidth, priceWidth, y,
+                BODY_SIZE, false, Layout.Alignment.ALIGN_OPPOSITE));
+        y = Math.max(bottom, text(amount, amountLeft, width - margin - amountLeft, y,
+                BODY_SIZE, false, Layout.Alignment.ALIGN_OPPOSITE));
     }
 
-    private void summary(String label, String amount, boolean bold) {
-        int labelWidth = inner * 42 / 100;
-        int top = y;
-        int size = bold ? 27 : 23;
-        text(label, MARGIN, labelWidth, size, bold, false, Layout.Alignment.ALIGN_NORMAL);
-        int bottom = y;
-        y = top;
-        text(amount, MARGIN + labelWidth, inner - labelWidth, size, bold, false, Layout.Alignment.ALIGN_OPPOSITE);
-        y = Math.max(bottom, y) + 4;
+    private void summary(String label, String amount, float size, boolean bold) {
+        int amountWidth = inner * 31 / 100;
+        int amountLeft = width - margin - amountWidth;
+        int bottom = text(label, margin, inner - amountWidth - dots(8), y,
+                size, bold, Layout.Alignment.ALIGN_NORMAL);
+        y = Math.max(bottom, text(amount, amountLeft, amountWidth, y,
+                BODY_SIZE, false, Layout.Alignment.ALIGN_OPPOSITE));
     }
 
     private void rule() {
-        int top = y + 8;
+        int top = y + dots(4);
         Paint paint = new Paint();
-        paint.setStrokeWidth(2);
+        paint.setStrokeWidth(Math.max(1, dots(1)));
         elements.add(new Element(top - 1, 3, canvas -> {
-            for (int x = MARGIN; x < width - MARGIN; x += 13) {
-                canvas.drawLine(x, top, Math.min(x + 7, width - MARGIN), top, paint);
+            for (int x = margin; x < width - margin; x += dots(9)) {
+                canvas.drawLine(x, top, Math.min(x + dots(5), width - margin), top, paint);
             }
         }));
-        y += 20;
+        y += dots(9);
     }
 
-    private void text(String value, int left, int available, int size, boolean bold, boolean strike,
-                      Layout.Alignment alignment) {
+    private void line(String value, float size, boolean bold, Layout.Alignment alignment) {
+        y = text(value, margin, inner, y, size, bold, alignment);
+    }
+
+    private int text(CharSequence value, int left, int available, int top, float size, boolean bold,
+                     Layout.Alignment alignment) {
+        if (value.length() == 0) return top;
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        paint.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        paint.setTypeface(typeface);
+        paint.setTextSize(size * scale);
         paint.setColor(Color.BLACK);
-        paint.setTextSize(size);
-        paint.setStrikeThruText(strike);
+        paint.setFakeBoldText(bold);
         StaticLayout layout = StaticLayout.Builder.obtain(value, 0, value.length(), paint, available)
                 .setIncludePad(true).setAlignment(alignment).build();
-        int top = y;
         elements.add(new Element(top, layout.getHeight(), canvas -> {
             canvas.save();
             canvas.translate(left, top);
             layout.draw(canvas);
             canvas.restore();
         }));
-        y += layout.getHeight();
+        return top + layout.getHeight();
+    }
+
+    private int dots(int standard) {
+        return Math.round(standard * scale);
     }
 
     private List<Bitmap> bitmaps() {

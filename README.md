@@ -11,6 +11,8 @@
 
 App lưu cả lần gửi chưa xác định. Bill đã gửi sẽ hiện **BẢN SAO** trong lần xem trước và in kế tiếp trên cùng thiết bị. Nếu lần gửi trước bị gián đoạn, kiểm tra giấy trước khi gửi lại.
 
+Mẫu in gọn dùng chữ mono tiếng Việt. Hàng tặng và hàng bán kèm nằm ở cuối bill. Khi Excel có một dòng giá thường và một dòng giảm giá cùng tên hàng, giá gốc và thuế suất, bản in đánh dấu dòng giảm giá là **bán kèm**.
+
 ## Định dạng Excel
 
 App dùng **Mã phiếu xuất (mới)** làm số CT và nội dung QR. **Mã phiếu xuất** được lưu để tra cứu. Các cột cần có là số CT hoặc mã phiếu xuất, **Ngày xuất**, **Tên sản phẩm**, **Số lượng** và một cột giá. App đọc ngày kiểu Excel, `dd/MM/yyyy` hoặc `yyyy-MM-dd`. **Tên siêu thị** và **Thuế suất** được hiển thị khi có.

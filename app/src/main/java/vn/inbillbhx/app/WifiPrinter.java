@@ -98,8 +98,11 @@ final class WifiPrinter {
     static void writeReceipt(OutputStream output, List<Bitmap> strips, boolean cut) throws IOException {
         output.write(new byte[]{0x1b, 0x40, 0x1b, 0x61, 0});
         for (Bitmap strip : strips) writeRaster(output, strip);
-        output.write(new byte[]{0x1b, 0x64, 5});
-        if (cut) output.write(new byte[]{0x1d, 0x56, 0x42, 0});
+        if (cut) {
+            output.write(new byte[]{0x1d, 0x56, 0x42, 0});
+        } else {
+            output.write(new byte[]{0x1b, 0x64, 2});
+        }
     }
 
     private static void writeRaster(OutputStream output, Bitmap strip) throws IOException {

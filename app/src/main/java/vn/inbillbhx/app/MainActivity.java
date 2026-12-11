@@ -383,7 +383,7 @@ public final class MainActivity extends Activity {
         int width = printer.width();
         perform("Đang tạo ảnh bill…", () -> {
             BillStore.Detail detail = store.detail(id);
-            return new Preview(detail, Receipt.render(detail.bill(), width, detail.entry().attempts() > 0), width);
+            return new Preview(detail, Receipt.render(this, detail.bill(), width, detail.entry().attempts() > 0), width);
         }, preview -> drawPreview(preview, notice), e -> message("Xem trước", e instanceof IllegalArgumentException
                 ? e.getMessage() : "Không tạo được ảnh bill."));
     }

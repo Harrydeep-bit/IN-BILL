@@ -62,23 +62,29 @@ public class BillAndroidTest {
     }
 
     @Test public void receiptQrAndEscPosUseThePreviewBitmap() throws Exception {
-        var original = Receipt.render(BILL, WifiPrinter.DEFAULT_WIDTH, false);
-        var copy = Receipt.render(BILL, WifiPrinter.DEFAULT_WIDTH, true);
+        Context context = RuntimeEnvironment.getApplication();
+        var original = Receipt.render(context, BILL, WifiPrinter.DEFAULT_WIDTH, false);
+        var copy = Receipt.render(context, BILL, WifiPrinter.DEFAULT_WIDTH, true);
+        var narrow = Receipt.render(context, BILL, 512, false);
         assertEquals(576, original.get(0).getWidth());
         assertTrue(height(copy) > height(original));
-        Bitmap top = original.get(0);
-        int[] qr = new int[128 * 128];
-        top.getPixels(qr, 0, 128, 576 - 18 - 128, 18, 128, 128);
-        var image = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(128, 128, qr)));
-        assertEquals(BILL.number(), new QRCodeReader().decode(image).getText());
+        assertEquals(512, narrow.get(0).getWidth());
+        assertEquals(BILL.number(), readHeaderQr(original.get(0)));
+        assertEquals(BILL.number(), readHeaderQr(copy.get(0)));
+        assertEquals(BILL.number(), readHeaderQr(narrow.get(0)));
 
         byte[] normal = escpos(original);
         byte[] duplicate = escpos(copy);
         assertNotEquals(normal.length, duplicate.length);
         assertArrayEquals(new byte[]{0x1b, 0x40, 0x1b, 0x61, 0, 0x1d, 0x76, 0x30, 0, 72, 0, (byte) 128, 0},
                 Arrays.copyOf(normal, 13));
-        assertArrayEquals(new byte[]{0x1b, 0x64, 5, 0x1d, 0x56, 0x42, 0},
-                Arrays.copyOfRange(normal, normal.length - 7, normal.length));
+        assertArrayEquals(new byte[]{0x1d, 0x56, 0x42, 0},
+                Arrays.copyOfRange(normal, normal.length - 4, normal.length));
+        var manual = new ByteArrayOutputStream();
+        WifiPrinter.writeReceipt(manual, original, false);
+        byte[] manualBytes = manual.toByteArray();
+        assertArrayEquals(new byte[]{0x1b, 0x64, 2},
+                Arrays.copyOfRange(manualBytes, manualBytes.length - 3, manualBytes.length));
     }
 
     @Test public void keepsOriginalIpsAndPersistsNewSelection() {
@@ -93,6 +99,15 @@ public class BillAndroidTest {
 
     private static int height(List<Bitmap> bitmaps) {
         return bitmaps.stream().mapToInt(Bitmap::getHeight).sum();
+    }
+
+    private static String readHeaderQr(Bitmap image) throws Exception {
+        int width = 116;
+        int height = 125;
+        int[] qr = new int[width * height];
+        image.getPixels(qr, 0, width, image.getWidth() - width, 0, width, height);
+        var input = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(width, height, qr)));
+        return new QRCodeReader().decode(input).getText();
     }
 
     private static byte[] escpos(List<Bitmap> bitmaps) throws Exception {
