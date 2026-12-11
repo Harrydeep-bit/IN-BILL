@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">IN BILL BHX</string>
+    <string name="print_width">%1$d dots</string>
+    <string name="auto_cut">Tự cắt giấy</string>
+    <string name="printer_status">Máy in %1$s · 80 mm / %2$d dots</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#087B49</item>
+        <item name="android:statusBarColor">#0A4831</item>
+        <item name="android:navigationBarColor">#0A4831</item>
+        <item name="android:windowBackground">#F3F7F3</item>
+    </style>
+</resources>
